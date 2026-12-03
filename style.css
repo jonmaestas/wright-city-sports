@@ -283,6 +283,33 @@ li:last-child {
   border-top: 4px solid #e8833a;
 }
 
+/* -- Wright City Athletics (Wildcats royal and gold) -- */
+.announcement-athletics {
+  background:
+    radial-gradient(ellipse at 30% 0%, rgba(0, 52, 143, 0.08) 0%, transparent 55%),
+    #fff;
+  border-top: 4px solid #00348f;
+}
+
+.badge-athletics {
+  background: #ffad0d;
+  color: #00348f;
+}
+
+.headline-athletics {
+  color: #00348f;
+}
+
+.cta-athletics {
+  background: #00348f;
+  box-shadow: 0 4px 14px rgba(0, 52, 143, 0.35);
+}
+
+.cta-athletics:hover {
+  background: #002a73 !important;
+  box-shadow: 0 6px 20px rgba(0, 52, 143, 0.45);
+}
+
 /* -- Map Embed -- */
 .closet-map-wrapper {
   margin: 4px auto 18px;

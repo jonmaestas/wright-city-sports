@@ -1,0 +1,87 @@
+name: Sitemap and IndexNow
+
+# On every push to main: rebuild sitemap.xml, wait for GitHub Pages to publish,
+# then tell IndexNow search engines (Bing, Yandex, Seznam, Naver, ...) which
+# pages changed. Run it by hand to resubmit every page.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: indexnow
+  cancel-in-progress: false
+
+env:
+  # Public by design: search engines verify it at https://wrightcitysports.org/<key>.txt
+  INDEXNOW_KEY: 12f3c24e015c80170fdb16137d731979
+
+jobs:
+  indexnow:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build sitemap and list changed pages
+        id: build
+        run: |
+          set +e
+          node scripts/sitemap.mjs --changed-since "${{ github.event.before }}" > changed.txt
+          code=$?
+          set -e
+          [ "$code" -eq 0 ] || [ "$code" -eq 2 ] || exit "$code"
+          echo "problems=$([ "$code" -eq 2 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "changed=$([ -s changed.txt ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "Changed pages:"; cat changed.txt
+
+      - name: Commit sitemap
+        run: |
+          git diff --quiet -- sitemap.xml && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "Update sitemap" -- sitemap.xml
+          git pull -q --rebase
+          git push -q
+
+      - name: Wait for GitHub Pages to publish
+        if: steps.build.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          for _ in $(seq 1 60); do
+            run=$(gh api "repos/${{ github.repository }}/actions/runs?head_sha=$sha&event=dynamic" \
+              --jq '[.workflow_runs[] | select(.name == "pages build and deployment")][0] | "\(.status) \(.conclusion)"')
+            case "$run" in
+              "completed success") exit 0 ;;
+              completed*) echo "::warning::Pages deploy of $sha ended '$run'; submitting anyway"; exit 0 ;;
+            esac
+            sleep 10
+          done
+          echo "::warning::Pages deploy of $sha still running after 10 minutes; submitting anyway"
+
+      - name: Submit changed pages to IndexNow
+        if: steps.build.outputs.changed == 'true'
+        run: |
+          jq -n --rawfile urls changed.txt --arg key "$INDEXNOW_KEY" '{
+            host: "wrightcitysports.org",
+            key: $key,
+            keyLocation: "https://wrightcitysports.org/\($key).txt",
+            urlList: ($urls | split("\n") | map(select(length > 0)))
+          }' > indexnow.json
+          code=$(curl -sS -o response.txt -w '%{http_code}' -X POST https://api.indexnow.org/indexnow \
+            -H 'Content-Type: application/json; charset=utf-8' --data-binary @indexnow.json)
+          echo "IndexNow HTTP $code"; cat response.txt
+          [ "$code" = 200 ] || [ "$code" = 202 ]
+
+      - name: Fail on page problems
+        if: steps.build.outputs.problems == 'true'
+        run: |
+          echo "::error::Fix the page problems listed in the build step: meta description length or duplicates, or canonical link."
+          exit 1
